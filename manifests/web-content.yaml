@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ai-review-demo-content
+  namespace: kubectl-ai-lab
+  labels:
+    app.kubernetes.io/name: ai-review-demo
+data:
+  index.html: |
+    <!doctype html>
+    <html lang="en">
+      <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>kubectl-ai review lab</title>
+        <style>
+          body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #101725; color: #eef4ff; font: 16px system-ui, sans-serif; }
+          main { max-width: 42rem; padding: 3rem; border: 1px solid #354663; border-radius: 1rem; background: #19263a; }
+          p { color: #bdc9db; line-height: 1.7; }
+          strong { color: #72e0c1; }
+        </style>
+      </head>
+      <body><main><strong>Restricted lab · healthy</strong><h1>Review before apply.</h1><p>This tiny workload is deployed to an ephemeral Kubernetes cluster by CI. AI-generated YAML is always saved, reviewed, diffed, and validated before any apply.</p></main></body>
+    </html>

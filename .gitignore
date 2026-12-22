@@ -1,0 +1,6 @@
+candidate.yaml
+candidate-*.yaml
+*.log
+.DS_Store
+Thumbs.db
+.vscode/

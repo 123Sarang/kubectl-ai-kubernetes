@@ -1,0 +1,87 @@
+name: Kubernetes manifest validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate-and-smoke-test:
+    name: Validate and deploy to ephemeral kind
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      KUBECTL_VERSION: v1.35.0
+      KIND_VERSION: v0.33.0
+      KIND_CLUSTER: kubectl-ai-lab
+      NAMESPACE: kubectl-ai-lab
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Install kubectl with checksum verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            "https://dl.k8s.io/${KUBECTL_VERSION}/bin/linux/amd64/kubectl" \
+            --output kubectl
+          curl --fail --silent --show-error --location \
+            "https://dl.k8s.io/${KUBECTL_VERSION}/bin/linux/amd64/kubectl.sha256" \
+            --output kubectl.sha256
+          echo "$(cat kubectl.sha256)  kubectl" | sha256sum --check
+          chmod +x kubectl
+          sudo install -m 0755 kubectl /usr/local/bin/kubectl
+          kubectl version --client
+
+      - name: Install kind
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location \
+            "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64" \
+            --output kind
+          chmod +x kind
+          sudo install -m 0755 kind /usr/local/bin/kind
+          kind version
+
+      - name: Create temporary Kubernetes cluster
+        run: kind create cluster --name "$KIND_CLUSTER" --image "kindest/node:${KUBECTL_VERSION}" --wait 120s
+
+      - name: Validate manifests against the API server
+        shell: bash
+        run: |
+          set -euo pipefail
+          CONTEXT="kind-${KIND_CLUSTER}"
+          kubectl --context "$CONTEXT" apply -f manifests/namespace.yaml
+          kubectl --context "$CONTEXT" apply --dry-run=server -k ./manifests
+          kubectl --context "$CONTEXT" kustomize ./manifests > /tmp/rendered-manifests.yaml
+          test -s /tmp/rendered-manifests.yaml
+
+      - name: Deploy demo and smoke-test HTTP
+        shell: bash
+        run: |
+          set -euo pipefail
+          CONTEXT="kind-${KIND_CLUSTER}"
+          kubectl --context "$CONTEXT" apply -k ./manifests
+          kubectl --context "$CONTEXT" -n "$NAMESPACE" rollout status deployment/ai-review-demo --timeout=180s
+          kubectl --context "$CONTEXT" -n "$NAMESPACE" get pods,services
+          kubectl --context "$CONTEXT" -n "$NAMESPACE" port-forward service/ai-review-demo 18080:80 >/tmp/port-forward.log 2>&1 &
+          port_forward_pid=$!
+          trap 'kill "$port_forward_pid" >/dev/null 2>&1 || true' EXIT
+          for attempt in {1..20}; do
+            if curl --fail --silent http://127.0.0.1:18080/ --output /tmp/demo.html; then
+              break
+            fi
+            sleep 2
+          done
+          grep -q 'Review before apply.' /tmp/demo.html
+          echo 'Manifest API validation and HTTP smoke test passed.'
+
+      - name: Delete temporary cluster
+        if: always()
+        run: kind delete cluster --name "$KIND_CLUSTER"
